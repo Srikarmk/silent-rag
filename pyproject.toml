@@ -1,0 +1,54 @@
+[project]
+name = "silent-rag"
+version = "1.0.0"
+description = "Notice when a RAG system's retrieval quietly gets worse, from the similarity scores you already log. No labels."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kameswara Sai Srikar Manda" }]
+keywords = ["rag", "retrieval", "monitoring", "drift", "vector-search", "embeddings", "llm", "mcp"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Monitoring",
+]
+dependencies = ["numpy", "pandas", "scipy", "pyarrow"]
+
+[project.optional-dependencies]
+judge = ["anthropic"]
+mcp = ["mcp>=2.3,<3"]
+
+[project.urls]
+Homepage = "https://srikarmk.github.io/silent-rag/"
+Source = "https://github.com/Srikarmk/silent-rag"
+Issues = "https://github.com/Srikarmk/silent-rag/issues"
+Changelog = "https://github.com/Srikarmk/silent-rag/blob/main/CHANGELOG.md"
+Research = "https://github.com/Srikarmk/Silent-RAG-Failures"
+
+[project.scripts]
+silent-rag = "silent_rag.monitor:main"
+silent-rag-monitor = "silent_rag.monitor:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "anyio>=4", "mcp>=2.3,<3"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120

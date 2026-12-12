@@ -1,0 +1,98 @@
+name: silent-rag check
+description: Check a RAG retrieval log against a known-good baseline and fail when retrieval quietly changes. No labels needed.
+author: Srikarmk
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  log:
+    description: Log to check (JSONL, parquet or CSV; one query per line with its top-10 similarity scores).
+    required: true
+  baseline:
+    description: Baseline JSON made by `silent-rag fit` on a known-good log.
+    required: true
+  fail-on-alarm:
+    description: Fail the step when any window alarms.
+    default: "true"
+  distances:
+    description: Set to "true" if the scores are distances (lower = closer).
+    default: "false"
+  report:
+    description: Where to write the HTML report.
+    default: silent-rag-report.html
+  upload-report:
+    description: Upload the HTML report as a workflow artifact.
+    default: "true"
+  python-version:
+    description: Python to run it on.
+    default: "3.13"
+  package:
+    description: What to pip install. Pin a version here, e.g. silent-rag==1.0.0.
+    default: silent-rag>=1,<2
+
+outputs:
+  alarm:
+    description: '"true" if any window alarmed.'
+    value: ${{ steps.check.outputs.alarm }}
+  alarmed-windows:
+    description: Comma-separated 1-based numbers of the windows that alarmed.
+    value: ${{ steps.check.outputs.alarmed-windows }}
+  report:
+    description: Path of the HTML report.
+    value: ${{ inputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install silent-rag
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: python -m pip install --quiet "$PACKAGE"
+
+    - name: Check the log
+      id: check
+      shell: bash
+      env:
+        LOG: ${{ inputs.log }}
+        BASELINE: ${{ inputs.baseline }}
+        REPORT: ${{ inputs.report }}
+        DISTANCES: ${{ inputs.distances }}
+      run: |
+        extra=()
+        if [ "$DISTANCES" = "true" ]; then extra+=(--distances); fi
+        set +e
+        silent-rag check --log "$LOG" --baseline "$BASELINE" "${extra[@]}" --html "$REPORT" > silent-rag-summary.md
+        code=$?
+        silent-rag check --log "$LOG" --baseline "$BASELINE" "${extra[@]}" --json > silent-rag-result.json
+        set -e
+        if [ "$code" -gt 1 ]; then cat silent-rag-summary.md; exit "$code"; fi
+        windows=$(python -c "import json; r=json.load(open('silent-rag-result.json')); print(','.join(str(i) for i, w in enumerate(r['windows'], 1) if w['alarm']))")
+        if [ "$code" -eq 1 ]; then echo "alarm=true" >> "$GITHUB_OUTPUT"; else echo "alarm=false" >> "$GITHUB_OUTPUT"; fi
+        echo "alarmed-windows=$windows" >> "$GITHUB_OUTPUT"
+        {
+          echo "## silent-rag: $LOG"
+          echo
+          cat silent-rag-summary.md
+        } >> "$GITHUB_STEP_SUMMARY"
+        cat silent-rag-summary.md
+
+    - name: Upload the report
+      if: always() && inputs.upload-report == 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: silent-rag-report
+        path: ${{ inputs.report }}
+        if-no-files-found: ignore
+
+    - name: Fail on alarm
+      if: steps.check.outputs.alarm == 'true' && inputs.fail-on-alarm == 'true'
+      shell: bash
+      run: |
+        echo "::error title=silent-rag::Retrieval scores changed in window(s) ${{ steps.check.outputs.alarmed-windows }}. See the job summary and the silent-rag-report artifact."
+        exit 1

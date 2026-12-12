@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>silent-rag: notice when RAG retrieval quietly gets worse</title>
+<meta name="description" content="silent-rag reads the top-10 similarity scores your vector search already returns and tells you when retrieval stops looking like a healthy week. No labels, no model, no API key.">
+<meta property="og:title" content="silent-rag">
+<meta property="og:description" content="Notice when RAG retrieval quietly gets worse, from the similarity scores you already log.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316181d'/><path d='M6 20h5l3-9 4 13 3-7h5' fill='none' stroke='%23f7f6f2' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<style>
+:root {
+  --bg: #f7f6f2; --paper: #ffffff; --ink: #16181d; --muted: #6b6f78; --line: #dedbd2;
+  --blue: #2f5bd3; --red: #c2402f; --green: #2f7d4f; --sand: #efece4;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+a { color: var(--blue); text-underline-offset: 3px; }
+code, pre { font-family: var(--mono); font-size: 0.88em; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+header.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+.brand svg { width: 26px; height: 26px; }
+nav.links { display: flex; gap: 22px; font-size: 14px; }
+nav.links a { color: var(--muted); text-decoration: none; }
+nav.links a:hover { color: var(--ink); }
+
+.hero { padding: 72px 0 56px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; align-items: center; }
+.hero h1 { font-size: clamp(38px, 5.4vw, 60px); line-height: 1.02; letter-spacing: -0.035em; margin: 0 0 22px; font-weight: 700; }
+.hero h1 span { color: var(--muted); }
+.hero p.lede { font-size: 19px; color: #3b3f47; margin: 0 0 30px; max-width: 34em; }
+.install { display: inline-flex; align-items: center; gap: 14px; background: var(--ink); color: #f7f6f2; border-radius: 10px; padding: 13px 16px 13px 18px; font-family: var(--mono); font-size: 15px; }
+.install button { background: #2c2f36; color: #f7f6f2; border: 0; border-radius: 6px; padding: 5px 10px; font: 12px/1 inherit; font-family: var(--mono); cursor: pointer; }
+.install button:hover { background: #3a3e47; }
+.hero .sub { margin-top: 16px; font-size: 14px; color: var(--muted); }
+
+.term { background: #121418; color: #d9dbe0; border-radius: 12px; padding: 18px 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; box-shadow: 0 30px 60px -30px rgba(22,24,29,.45); overflow-x: auto; }
+.term .dots { display: flex; gap: 6px; margin-bottom: 14px; }
+.term .dots i { width: 10px; height: 10px; border-radius: 50%; background: #3a3e47; display: block; }
+.term .c { color: #7d828d; } .term .p { color: #8fb0ff; } .term .r { color: #ff8a73; } .term .g { color: #7fd1a0; }
+.term pre { margin: 0; font-size: inherit; white-space: pre; }
+
+section { padding: 64px 0; border-top: 1px solid var(--line); }
+section h2 { font-size: 30px; letter-spacing: -0.025em; margin: 0 0 10px; line-height: 1.15; }
+section .intro { color: #3b3f47; max-width: 42em; margin: 0 0 32px; font-size: 17px; }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 600; margin: 0 0 12px; }
+
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.step { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.step b { display: block; font-size: 15px; margin-bottom: 6px; }
+.step p { margin: 0 0 14px; color: #474b53; font-size: 14.5px; }
+.step pre { margin: 0; background: var(--sand); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 12.5px; }
+
+/* checker */
+.checker { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+.checker__controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn { border: 1px solid var(--ink); background: var(--ink); color: #f7f6f2; border-radius: 8px; padding: 9px 15px; font: 600 14px/1 inherit; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.btn:hover { opacity: .9; }
+.file { display: inline-flex; align-items: center; gap: 8px; border: 1px dashed #c9c5ba; border-radius: 8px; padding: 7px 12px; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.file input { display: none; }
+.file.has { border-style: solid; color: var(--ink); }
+label.chk { font-size: 13.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+.privacy { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+.err { color: var(--red); font-size: 14px; margin: 14px 0 0; }
+.result { margin-top: 26px; }
+.status { font-size: 21px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+.status.bad { color: var(--red); } .status.good { color: var(--green); }
+.charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 22px 0; }
+.chart h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.chart h3 span { font-weight: 400; color: var(--muted); }
+.chart svg { display: block; width: 100%; height: 96px; background: var(--bg); border-radius: 6px; }
+.bar { fill: #b9c0cc; } .bar.alarm { fill: var(--red); } .bar.clipped { opacity: .45; }
+.thr { stroke: var(--blue); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.reading { font-size: 14.5px; color: #3b3f47; margin: 8px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.hot { color: var(--red); font-weight: 600; }
+td.alarm { color: var(--red); font-weight: 650; }
+.tablewrap { overflow-x: auto; }
+
+/* evidence */
+.ev { width: 100%; }
+.ev td:first-child { white-space: nowrap; }
+.limits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 30px; }
+.limits div { border-left: 2px solid var(--ink); padding: 2px 0 2px 14px; }
+.limits b { display: block; margin-bottom: 4px; font-size: 15px; }
+.limits p { margin: 0; color: #474b53; font-size: 14.5px; }
+
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.card, .step, .chart { min-width: 0; }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; }
+.card b { font-size: 16px; margin-bottom: 6px; }
+.card p { margin: 0 0 14px; color: #474b53; font-size: 14.5px; flex: 1; }
+.card pre { margin: 0; background: var(--sand); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 12px; }
+
+footer { border-top: 1px solid var(--line); padding: 40px 0 70px; color: var(--muted); font-size: 14px; }
+footer p { max-width: 46em; }
+
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; padding-top: 40px; gap: 36px; }
+  .steps, .cards, .limits, .charts { grid-template-columns: 1fr; }
+  nav.links a.hide-sm { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16181d"/><path d="M6 20h5l3-9 4 13 3-7h5" fill="none" stroke="#f7f6f2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      silent-rag
+    </a>
+    <nav class="links">
+      <a href="#check">Try it</a>
+      <a href="#evidence" class="hide-sm">Evidence</a>
+      <a href="https://github.com/Srikarmk/silent-rag">GitHub</a>
+      <a href="https://pypi.org/project/silent-rag/" class="hide-sm">PyPI</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Your retrieval broke.<br><span>Nothing crashed.</span></h1>
+      <p class="lede">An embedding upgrade dies halfway, or a second ingest path skips normalization, and your RAG app keeps answering confidently from the wrong documents. silent-rag reads the similarity scores your vector search already returns and tells you when they stop looking like a healthy week. No labels, no model, no API key.</p>
+      <div class="install"><span>pipx install silent-rag</span><button type="button" id="copy">copy</button></div>
+      <p class="sub">Python 3.10+. MIT. Then <code>silent-rag demo</code>, or <a href="#check">try it in your browser</a>.</p>
+    </div>
+    <div class="term" aria-label="silent-rag check on the bundled demo logs, first five windows">
+      <div class="dots"><i></i><i></i><i></i></div>
+<pre><span class="p">$</span> silent-rag demo --out demo && cd demo
+<span class="p">$</span> silent-rag check --log today.jsonl \
+    --baseline baseline.json
+
+| window | qpp_max | ks_top1 | psi_mean10 | alarm |
+|--------|---------|---------|------------|-------|
+| 1      | -0.031  | 0.134   | 0.122      | -     |
+| 2      | -0.002  | 0.065   | 0.102      | -     |
+| 3      | <span class="r">0.016 *</span> | 0.113   | 0.161      | <span class="r">ALARM</span> |
+| 4      | <span class="r">0.029 *</span> | <span class="r">0.184 *</span> | <span class="r">0.213 *</span>    | <span class="r">ALARM</span> |
+| 5      | -0.872  | <span class="r">0.876 *</span> | <span class="r">4.136 *</span>    | <span class="r">ALARM</span> |
+
+<span class="c">Windows 3, 4: Top scores fell. In the benchmark this
+came from a partial embedding-model upgrade...</span>
+<span class="c">Window 5: Scores rose... documents indexed without
+normalization, which outrank everything else.</span></pre>
+    </div>
+  </div>
+
+  <section id="how">
+    <p class="eyebrow">How it works</p>
+    <h2>Fit on a week you trust. Check everything after.</h2>
+    <p class="intro">Log one line per query with the scores of its top 10 results. silent-rag cuts new traffic into windows of 100 queries and runs three cheap checks on each against the healthy week.</p>
+    <div class="steps">
+      <div class="step"><b>1. Fit</b><p>Each alarm line is set so that 5% of healthy windows cross it.</p><pre>silent-rag fit \
+  --log last_week.jsonl \
+  --out baseline.json</pre></div>
+      <div class="step"><b>2. Burn in (optional)</b><p>A new deployment's scores sit a little higher or lower. Re-centre on its first clean hours.</p><pre>silent-rag burnin \
+  --log first_hours.jsonl \
+  --baseline baseline.json</pre></div>
+      <div class="step"><b>3. Check</b><p>Exits 1 on an alarm, so cron or CI can page, block or open a ticket. Writes a one-file HTML report.</p><pre>silent-rag check \
+  --log today.jsonl \
+  --baseline baseline.json \
+  --html report.html</pre></div>
+    </div>
+    <p class="privacy">Log line: <code>{"query_id": "q1", "scores": [0.71, 0.69, 0.66, ...]}</code>. Parquet and CSV work too; <code>--distances</code> for stores that return distances.</p>
+  </section>
+
+  <section id="check">
+    <p class="eyebrow">Try it</p>
+    <h2>Check a log in your browser</h2>
+    <p class="intro">The same three checks, ported to JavaScript and tested against the Python on every commit. Load the demo, real NFCorpus retrieval logs with failures injected on purpose, or drop in your own baseline and log.</p>
+    <div class="checker">
+      <div class="checker__controls">
+        <button class="btn" id="demo" type="button">Load the demo</button>
+        <label class="file" id="fb"><input type="file" id="baseline" accept=".json">baseline.json</label>
+        <label class="file" id="fl"><input type="file" id="log" accept=".jsonl,.json,.ndjson,.txt">your log (.jsonl)</label>
+        <label class="chk"><input type="checkbox" id="dist"> scores are distances</label>
+        <button class="btn ghost" id="run" type="button">Check</button>
+      </div>
+      <p class="privacy">Nothing leaves this page: the files are read and checked here, in your browser.</p>
+      <p class="err" id="err" hidden></p>
+      <div class="result" id="result" hidden></div>
+    </div>
+  </section>
+
+  <section id="evidence">
+    <p class="eyebrow">Evidence</p>
+    <h2>Chosen on one dataset, tested on six it never saw</h2>
+    <p class="intro">The checks come from the <a href="https://github.com/Srikarmk/Silent-RAG-Failures">Silent-RAG-Failures</a> benchmark. Every threshold and rule was set on NFCorpus, the code was frozen, and then it ran once on SciFact, FiQA, ArguAna, SciDocs and two CQADupStack forums.</p>
+    <div class="tablewrap"><table class="ev">
+      <thead><tr><th>Check</th><th>Asks</th><th>Held-out result</th></tr></thead>
+      <tbody>
+        <tr><td><code>qpp_max</code></td><td>Did the average top score fall?</td><td>Caught a half-finished embedding upgrade with AUROC 0.91 to 0.96 on all six datasets, at 0.3 ms a window</td></tr>
+        <tr><td><code>ks_top1</code></td><td>Did the distribution of top scores change, in either direction?</td><td rowspan="2">Together they caught every harmful window of documents indexed without normalization, where scores <em>rise</em> and <code>qpp_max</code> is blind</td></tr>
+        <tr><td><code>psi_mean10</code></td><td>Did mean top-10 scores move into different ranges?</td></tr>
+      </tbody>
+    </table></div>
+    <div class="limits">
+      <div><b>An alarm means change</b><p>A finished, intended model upgrade trips the drift checks too, and it improved search on four of the six datasets. Confirm before acting.</p></div>
+      <div><b>Thresholds are local</b><p>A 5% false-alarm target fit on one corpus landed at 7% to 32% on others. Fit on your own traffic, burn in, refit after intended changes.</p></div>
+      <div><b>Some damage barely shows</b><p>Stale copies of updated documents cost 0.098 nDCG@10 and <code>qpp_max</code> scored 0.63 on them. Keep old versions out of the index.</p></div>
+    </div>
+  </section>
+
+  <section id="more">
+    <p class="eyebrow">Beyond the CLI</p>
+    <h2>Confirm alarms, run it in CI, hand it to an agent</h2>
+    <p class="intro">The core needs only numpy, pandas, SciPy and pyarrow. Everything else is optional.</p>
+    <div class="cards">
+      <div class="card"><b>LLM judge</b><p>For each alarmed window, a model reads the top 5 documents per query and says whether results got worse than on known-good queries. Claude Haiku by default, or a local model through Ollama. Cached, with a cost estimate first. In the benchmark this caught 54% of harmful windows instead of 39% and cut false alarms from 13% to 5% (NFCorpus).</p><pre>pip install 'silent-rag[judge]'
+silent-rag judge --log today.jsonl \
+  --baseline baseline.json \
+  --reference last_week.jsonl --estimate</pre></div>
+      <div class="card"><b>GitHub Action</b><p>Fails the job on an alarm, writes the table to the job summary, uploads the HTML report and sets an <code>alarm</code> output. Run it nightly on yesterday's logs or after index jobs.</p><pre>- uses: Srikarmk/silent-rag@v1
+  with:
+    log: logs/today.jsonl
+    baseline: monitoring/baseline.json</pre></div>
+      <div class="card"><b>MCP server</b><p>Five tools for agents: fit a baseline, check a log or a window of scores, burn in, and run the demo. Reads and writes only the files it's given; never calls a model or the network.</p><pre>claude mcp add silent-rag -- \
+  uvx --from 'silent-rag[mcp]' \
+  silent-rag mcp</pre></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>silent-rag grew out of Silent-RAG-Failures, a Northeastern DS5500 capstone (Fall 2026) by Kameswara Sai Srikar Manda, Alekhya Bulusu, Shane Hussey and Ying-Jen Chiang. The benchmark, results and monitoring guide are at <a href="https://github.com/Srikarmk/Silent-RAG-Failures">github.com/Srikarmk/Silent-RAG-Failures</a>.</p>
+    <p><a href="https://github.com/Srikarmk/silent-rag">Source</a> · <a href="https://pypi.org/project/silent-rag/">PyPI</a> · <a href="https://github.com/Srikarmk/silent-rag/blob/main/CHANGELOG.md">Changelog</a> · MIT license</p>
+  </footer>
+</div>
+
+<script type="module">
+import { check, loadBaseline, parseLog } from "./monitor.js";
+
+const $ = (id) => document.getElementById(id);
+const LABELS = { qpp_max: "Top score fell", ks_top1: "KS on top score", psi_mean10: "PSI on mean top-10" };
+let files = { baseline: null, log: null }, truth = null;
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText("pipx install silent-rag"); $("copy").textContent = "copied"; }
+  catch { $("copy").textContent = "select it"; }
+  setTimeout(() => ($("copy").textContent = "copy"), 1600);
+};
+
+for (const [id, key, box] of [["baseline", "baseline", "fb"], ["log", "log", "fl"]]) {
+  $(id).onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    files[key] = { name: f.name, text: await f.text() };
+    truth = null;
+    $(box).classList.add("has");
+    $(box).lastChild.textContent = f.name;
+  };
+}
+
+$("demo").onclick = async () => {
+  const [b, l] = await Promise.all([fetch("demo/baseline.json").then((r) => r.text()), fetch("demo/today.jsonl").then((r) => r.text())]);
+  files = { baseline: { name: "baseline.json", text: b }, log: { name: "today.jsonl (demo)", text: l } };
+  $("dist").checked = false;
+  truth = DEMO_TRUTH;
+  run();
+};
+$("run").onclick = run;
+
+const DEMO_TRUTH = [
+  ["clean", 0.000], ["clean", 0.000],
+  ["half the index re-embedded with another model", 0.022], ["half the index re-embedded with another model", 0.021],
+  ["10% of documents not normalized", 0.200], ["10% of documents not normalized", 0.242],
+  ["intended switch to a new model (harmless)", -0.029], ["intended switch to a new model (harmless)", -0.019],
+];
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function bars(values, threshold, alarms) {
+  const W = 300, H = 96, n = values.length;
+  const hi = Math.max(...values, threshold);
+  const lo = Math.max(Math.min(0, ...values, threshold), hi > 0 ? -1.5 * hi : -Infinity);
+  const span = hi - lo || 1, y = (v) => 6 + ((hi - Math.max(v, lo)) / span) * (H - 10);
+  const step = W / n, bw = Math.max(1, step - (step > 6 ? 3 : 0.5)), zero = y(0);
+  let out = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="one bar per window; dashed line is the threshold">`;
+  values.forEach((v, i) => {
+    const [t, b] = [y(v), zero].sort((a, c) => a - c);
+    out += `<rect class="bar${alarms[i] ? " alarm" : ""}${v < lo ? " clipped" : ""}" x="${(i * step).toFixed(2)}" y="${t.toFixed(2)}" width="${bw.toFixed(2)}" height="${Math.max(b - t, 1).toFixed(2)}" rx="1.5"><title>window ${i + 1}: ${v.toFixed(4)}</title></rect>`;
+  });
+  return out + `<line class="thr" x1="0" x2="${W}" y1="${y(threshold).toFixed(2)}" y2="${y(threshold).toFixed(2)}"/></svg>`;
+}
+
+function run() {
+  $("err").hidden = true;
+  try {
+    if (!files.baseline || !files.log) throw new Error("load the demo, or choose both a baseline and a log");
+    const m = loadBaseline(files.baseline.text);
+    const r = check(m, parseLog(files.log.text, { distances: $("dist").checked, source: files.log.name }));
+    render(m, r);
+  } catch (e) {
+    $("result").hidden = true;
+    $("err").textContent = e.message;
+    $("err").hidden = false;
+  }
+}
+
+function render(m, r) {
+  const names = Object.keys(m.thresholds), n = r.windows.filter((w) => w.alarm).length;
+  const showTruth = truth && truth.length === r.windows.length;
+  let h = n ? `<p class="status bad">${n} of ${r.windows.length} windows alarmed</p>` : `<p class="status good">No alarms in ${r.windows.length} windows</p>`;
+  h += `<p class="privacy">${esc(files.log.name)}: windows of ${m.window} queries, thresholds for ${Math.round(m.falseAlarm * 100)}% false alarms${m.burnedIn ? ", burned in" : ""}.${r.leftover ? ` The last ${r.leftover} queries don't fill a window.` : ""}</p>`;
+  h += `<div class="charts">` + names.map((k) => {
+    const v = r.windows.map((w) => w.scores[k]), a = r.windows.map((w) => w.alarms[k]);
+    return `<div class="chart"><h3>${esc(LABELS[k] || k)} <span>${a.filter(Boolean).length} above</span></h3>${bars(v, m.thresholds[k], a)}</div>`;
+  }).join("") + `</div>`;
+  const readings = {};
+  r.windows.forEach((w, i) => { if (w.alarm) (readings[w.reading] ||= []).push(i + 1); });
+  for (const [t, ix] of Object.entries(readings)) h += `<p class="reading"><b>${ix.length === 1 ? "Window" : "Windows"} ${ix.join(", ")}.</b> ${esc(t)}</p>`;
+  h += `<div class="tablewrap"><table><thead><tr><th>#</th><th>Queries</th>${names.map((k) => `<th>${k}</th>`).join("")}<th>Top-1 change</th><th>Monitor</th>${showTruth ? "<th>What the benchmark did</th><th>nDCG@10 drop</th>" : ""}</tr></thead><tbody>`;
+  r.windows.forEach((w, i) => {
+    h += `<tr><td class="num">${i + 1}</td><td class="num">${w.start + 1}–${w.end}</td>`
+      + names.map((k) => `<td class="num${w.alarms[k] ? " hot" : ""}">${w.scores[k].toFixed(3)}</td>`).join("")
+      + `<td class="num">${w.top1Change >= 0 ? "+" : ""}${w.top1Change.toFixed(3)}</td><td class="${w.alarm ? "alarm" : ""}">${w.alarm ? "ALARM" : "–"}</td>`
+      + (showTruth ? `<td>${esc(truth[i][0])}</td><td class="num">${truth[i][1] >= 0 ? "+" : ""}${truth[i][1].toFixed(3)}</td>` : "")
+      + `</tr>`;
+  });
+  h += `</tbody></table></div>`;
+  if (showTruth) h += `<p class="privacy">The last two columns come from the benchmark's answer keys, which the monitor never sees. Window 8 is the kind of alarm to confirm before acting: the scores moved because the model changed, and search got slightly better.</p>`;
+  $("result").innerHTML = h;
+  $("result").hidden = false;
+}
+</script>
+</body>
+</html>

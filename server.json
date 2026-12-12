@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Srikarmk/silent-rag",
+  "title": "silent-rag",
+  "description": "Spot silent RAG retrieval failures from the top-10 similarity scores you already log. No labels.",
+  "repository": {
+    "url": "https://github.com/Srikarmk/silent-rag",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "silent-rag",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [{ "type": "named", "name": "--from", "value": "silent-rag[mcp]==1.0.0" }],
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      # Test the built wheel, not the source tree, so packaging mistakes (a missing data file) fail CI
+      - name: Install wheel
+        shell: bash
+        run: pip install "$(ls dist/*.whl)[mcp]" pytest anyio
+
+      - name: Test
+        run: pytest -q
+
+      - name: Smoke test the entry points
+        shell: bash
+        run: |
+          silent-rag --version
+          silent-rag-monitor --version
+          python -m silent_rag --version
+          silent-rag demo
+
+  action:
+    name: The GitHub Action, on the demo logs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Demo logs
+        run: |
+          pip install .
+          silent-rag demo --out demo
+          head -n 200 demo/today.jsonl > demo/clean.jsonl
+      - name: Clean windows pass
+        id: clean
+        uses: ./
+        with:
+          log: demo/clean.jsonl
+          baseline: demo/baseline.json
+          package: .
+          upload-report: "false"
+      - name: Broken windows alarm
+        id: broken
+        uses: ./
+        with:
+          log: demo/today.jsonl
+          baseline: demo/baseline.json
+          package: .
+          fail-on-alarm: "false"
+      - name: Outputs
+        env:
+          CLEAN: ${{ steps.clean.outputs.alarm }}
+          BROKEN: ${{ steps.broken.outputs.alarm }}
+          WINDOWS: ${{ steps.broken.outputs.alarmed-windows }}
+        run: |
+          test "$CLEAN" = "false"
+          test "$BROKEN" = "true"
+          test "$WINDOWS" = "3,4,5,6,8"
