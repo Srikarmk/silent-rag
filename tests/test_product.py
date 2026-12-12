@@ -50,10 +50,12 @@ def test_version_and_both_command_names():
 
 
 def test_package_version_matches_pyproject():
-    import tomllib
+    import re
     from pathlib import Path
 
-    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]["version"]
+    # tomllib is 3.11+, and the package supports 3.10
+    pyproject = (Path(__file__).parents[1] / "pyproject.toml").read_text()
+    project = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
     server = json.loads((Path(__file__).parents[1] / "server.json").read_text())
     assert __version__ == project == server["version"] == server["packages"][0]["version"]
 
